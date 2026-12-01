@@ -1,26 +1,36 @@
-# S4C CRM — Support Ticket Management System
+<div align="center">
 
-Internal help-desk and email ticket management system for **S4Carlisle** (**Ninja Inkflow** & **PeopleHub** support), built with **FastAPI**, **React + TypeScript + Tailwind CSS**, **PostgreSQL (`cms_db`)**, and a **Power Automate + OneDrive JSON bridge** for Microsoft 365 Outlook integration.
+# S4C CRM
 
----
+Support Ticket & Email Tracking Platform
 
-## Key Features
+![Frontend](https://img.shields.io/badge/Frontend-React%2018-blue)
+![Backend](https://img.shields.io/badge/Backend-FastAPI-009688)
+![Database](https://img.shields.io/badge/Database-PostgreSQL-336791)
+![UI](https://img.shields.io/badge/UI-TailwindCSS-38B2AC)
 
-- **Live Outlook Integration (Power Automate + OneDrive Bridge)**
-  - Polls `/InboxEmails/*.json` every 3 seconds (`crm_worker`) and routes tickets to **Inkflow** (`supportninjainkflow@s4carlisle.com`) or **PeopleHub** (`supportpeoplehub@s4carlisle.com`).
-  - Resolves inline `cid:` images, cleans Outlook HTML/text, and sends automatic ticket acknowledgment emails (`#TKT-YYYYMMDD-XXXX`).
-  - Queues outbound replies to `/OutboxReplies/*.json` so Power Automate (`Reply to email (V3)`) replies **in-thread** using `outlook_id`.
-- **Role-Based Access Control (RBAC)**
-  - **Admin:** View all tickets, assign/reassign developers, reply to employees via email, change statuses, and delete unassigned tickets.
-  - **Manager / Employee:** View tickets **Raised by Me** or **Assigned to Me** (with filter toggle & badges when assigned), start work (`Pending` → `In Progress`), mark `Fixed`, add internal developer notes, and delete own unassigned tickets.
-  - **Clean Employee View:** Regular employees see only incoming/outgoing email messages (internal notes, assignments, and status logs are hidden).
-- **Dashboard & Tracking**
-  - Live KPI cards (**Total**, **New Emails**, **Unassigned**, **Pending Dev**, **In Progress**, **Replied**, **Resolved**), search, priority/mailbox filters, and `DD/MM/YYYY` timestamps.
-  - Developer **Seen** timestamp tracking on assigned tickets.
+</div>
 
 ---
 
-## Architecture
+## 📖 Overview
+
+**S4C CRM** is an internal support ticket and email tracking platform for **S4Carlisle** (**Ninja Inkflow** & **PeopleHub** support). It connects Microsoft 365 Outlook with a real-time PostgreSQL (`cms_db`) dashboard via a **Power Automate + OneDrive JSON bridge**, enabling seamless ticket ingestion, developer assignment, in-thread email replies, and role-based access control.
+
+---
+
+## ✨ Key Features
+
+- **Live Outlook Integration:** Automatically ingests support emails from `supportninjainkflow@s4carlisle.com` and `supportpeoplehub@s4carlisle.com`, sends instant ticket acknowledgments, and dispatches replies in-thread via Power Automate (`Reply to email (V3)`).
+- **Role-Based Access Control (RBAC):** Supports **Admin**, **Manager**, and **Employee** access levels synced with Inkflow, with tailored views and permissions.
+- **Raised vs. Assigned Tracking:** Employees and developers can filter between **Raised by Me** and **Assigned to Me**, with clear row badges and **Seen by Developer** timestamps.
+- **Smart Workflow Automation:** One-click **Start Working** (`Pending` → `In Progress`), **Mark Fixed**, auto-`In Progress` on internal notes, and delete protection for assigned tickets.
+- **Clean Employee Experience:** Regular employees see only incoming/outgoing email conversations, keeping internal developer notes and audit logs private.
+- **Real-Time KPI Dashboard:** Live metrics for **Total**, **New Emails**, **Unassigned**, **Pending Dev**, **In Progress**, **Replied**, and **Resolved** tickets.
+
+---
+
+## 🏗️ Architecture
 
 ```text
 D:\CRM\
@@ -49,12 +59,12 @@ D:\CRM\
 │   ├── Dockerfile
 │   └── nginx.conf
 ├── docker-compose.yml                 # crm_frontend (7000), crm_backend (8000), crm_worker
-└── .env.example / .env                # Local environment config (ignored by Git)
+└── .env                               # Local environment config (ignored by Git)
 ```
 
 ---
 
-## Quick Start (Docker)
+## 🚀 Quick Start (Docker)
 
 1. Configure `D:\CRM\.env` with your PostgreSQL `DATABASE_URL`, `ONEDRIVE_ROOT`, and support mailbox addresses.
 2. Build the frontend and start all containers:
