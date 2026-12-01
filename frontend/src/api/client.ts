@@ -63,6 +63,7 @@ export interface AttachmentItem {
   filename: string;
   content_type?: string;
   file_size?: number;
+  file_path?: string;
 }
 
 export interface CommentItem {
@@ -161,6 +162,7 @@ export const createTicket = async (data: {
   mailbox?: string;
   priority?: string;
   department?: string;
+  attachments?: { filename: string; content_base64: string; content_type?: string }[];
 }) => {
   const res = await api.post('/webhook/incoming-email', data);
   return res.data;

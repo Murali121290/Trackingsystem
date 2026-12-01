@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Send, Loader2, AlertCircle } from 'lucide-react';
+import { X, Send, Loader2, AlertCircle, ImagePlus, Trash2 } from 'lucide-react';
 import { createTicket } from '../api/client';
 import { useCurrentUser } from '../context/UserContext';
 
@@ -15,10 +15,149 @@ export const NewTicketModal: React.FC<NewTicketModalProps> = ({ isOpen, onClose,
   const [body, setBody] = useState('');
   const [mailbox, setMailbox] = useState('inkflow');
   const [priority, setPriority] = useState('medium');
+  const [imageFile, setImageFile] = useState<{
+    filename: string;
+    content_type: string;
+    content_base64: string;
+    previewUrl: string;
+    size: number;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const MAX_IMAGE_BYTES = 100 * 1024;
+
+  const compressImageToLimit = (file: File): Promise<{
+    filename: string;
+    content_type: string;
+    content_base64: string;
+    previewUrl: string;
+    size: number;
+  }> => {
+    return new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = async () => {
+        URL.revokeObjectURL(objectUrl);
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas not supported'));
+          return;
+        }
+
+        const scaleSteps = [1, 0.75, 0.55, 0.4, 0.25];
+        const qualitySteps = [0.85, 0.7, 0.55, 0.4, 0.28];
+        const maxInitialDim = 1600;
+        const baseScale = Math.min(1, maxInitialDim / Math.max(img.width, img.height));
+
+        let bestBlob: Blob | null = null;
+        for (const s of scaleSteps) {
+          const w = Math.max(1, Math.round(img.width * baseScale * s));
+          const h = Math.max(1, Math.round(img.height * baseScale * s));
+          canvas.width = w;
+          canvas.height = h;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+
+          for (const q of qualitySteps) {
+            const blob = await new Promise<Blob | null>((res) =>
+              canvas.toBlob(res, 'image/jpeg', q)
+            );
+            if (!blob) continue;
+            bestBlob = blob;
+            if (blob.size <= MAX_IMAGE_BYTES) {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const dataUrl = reader.result as string;
+                const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+                const baseName = file.name.replace(/\.[^.]+$/, '');
+                resolve({
+                  filename: `${baseName}.jpg`,
+                  content_type: 'image/jpeg',
+                  content_base64: base64,
+                  previewUrl: dataUrl,
+                  size: blob.size,
+                });
+              };
+              reader.readAsDataURL(blob);
+              return;
+            }
+          }
+        }
+
+        if (bestBlob && bestBlob.size <= MAX_IMAGE_BYTES) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = reader.result as string;
+            const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+            const baseName = file.name.replace(/\.[^.]+$/, '');
+            resolve({
+              filename: `${baseName}.jpg`,
+              content_type: 'image/jpeg',
+              content_base64: base64,
+              previewUrl: dataUrl,
+              size: bestBlob!.size,
+            });
+          };
+          reader.readAsDataURL(bestBlob);
+        } else {
+          reject(new Error('Unable to compress image below 100 KB. Please choose a smaller image.'));
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Failed to load selected image.'));
+      };
+      img.src = objectUrl;
+    });
+  };
+
+  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    if (files.length > 1) {
+      setError('Only 1 image is allowed per ticket.');
+      e.target.value = '';
+      return;
+    }
+    const file = files[0];
+    if (!file.type.startsWith('image/')) {
+      setError('Please select a valid image file (PNG, JPG, GIF, WEBP).');
+      e.target.value = '';
+      return;
+    }
+
+    e.target.value = '';
+    setError(null);
+
+    if (file.size <= MAX_IMAGE_BYTES) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        setImageFile({
+          filename: file.name,
+          content_type: file.type,
+          content_base64: base64,
+          previewUrl: dataUrl,
+          size: file.size,
+        });
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    try {
+      const compressed = await compressImageToLimit(file);
+      setImageFile(compressed);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to compress image below 100 KB.');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,10 +177,20 @@ export const NewTicketModal: React.FC<NewTicketModalProps> = ({ isOpen, onClose,
         body_text: body.trim(),
         mailbox,
         priority,
+        attachments: imageFile
+          ? [
+              {
+                filename: imageFile.filename,
+                content_type: imageFile.content_type,
+                content_base64: imageFile.content_base64,
+              },
+            ]
+          : undefined,
       });
 
       setSubject('');
       setBody('');
+      setImageFile(null);
       onTicketCreated();
       onClose();
     } catch (err: any) {
@@ -127,6 +276,47 @@ export const NewTicketModal: React.FC<NewTicketModalProps> = ({ isOpen, onClose,
               className="w-full text-xs p-3 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
               required
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Attach Screenshot / Image{' '}
+              <span className="font-normal text-slate-400">(Optional, max 1 image — auto-compressed to ≤ 100 KB)</span>
+            </label>
+            {!imageFile ? (
+              <label className="flex items-center justify-center gap-2 w-full py-2.5 px-3 border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 hover:border-blue-400 hover:bg-blue-50/40 cursor-pointer transition-colors">
+                <ImagePlus className="w-4 h-4 text-blue-500" />
+                <span>Click to upload 1 image (PNG, JPG, GIF, WEBP)</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageSelect}
+                  className="hidden"
+                />
+              </label>
+            ) : (
+              <div className="flex items-center justify-between p-2 rounded-lg border border-slate-200 bg-slate-50">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src={imageFile.previewUrl}
+                    alt={imageFile.filename}
+                    className="w-10 h-10 object-cover rounded border border-slate-200 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-slate-700 truncate">{imageFile.filename}</p>
+                    <p className="text-[10px] text-slate-400">{Math.round(imageFile.size / 1024)} KB</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImageFile(null)}
+                  className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg transition-colors"
+                  title="Remove image"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">

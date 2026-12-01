@@ -1,12 +1,13 @@
 import React from 'react';
 import { Mail, Send, Lock, ArrowRight, Paperclip, Clock } from 'lucide-react';
-import { MessageItem, CommentItem, AssignmentItem, StatusHistoryItem } from '../api/client';
+import { MessageItem, CommentItem, AssignmentItem, StatusHistoryItem, AttachmentItem } from '../api/client';
 
 interface Props {
   messages: MessageItem[];
   comments: CommentItem[];
   assignments: AssignmentItem[];
   statusHistory: StatusHistoryItem[];
+  attachments?: AttachmentItem[];
   showInternalEvents?: boolean;
 }
 
@@ -22,6 +23,7 @@ export const ConversationTimeline: React.FC<Props> = ({
   comments,
   assignments,
   statusHistory,
+  attachments = [],
   showInternalEvents = true,
 }) => {
   // Aggregate all events chronologically
@@ -117,6 +119,35 @@ export const ConversationTimeline: React.FC<Props> = ({
                   {(m.body_text || '(No text content)').replace(/_x000D_/g, '\n').trim()}
                 </div>
               )}
+
+              {m.id === 1 && attachments.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-blue-100 space-y-2">
+                  {attachments.map((att) => (
+                    <div key={att.id} className="inline-block max-w-sm rounded-lg border border-slate-200 bg-white p-2 space-y-1.5">
+                      {att.file_path && (att.content_type?.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(att.filename)) && (
+                        <a href={att.file_path} target="_blank" rel="noreferrer" className="block">
+                          <img
+                            src={att.file_path}
+                            alt={att.filename}
+                            className="max-h-56 w-auto rounded border border-slate-100 object-contain"
+                          />
+                        </a>
+                      )}
+                      <div className="flex items-center justify-between gap-3 text-[11px] text-slate-500">
+                        <span className="truncate font-medium text-slate-700 flex items-center gap-1">
+                          <Paperclip className="w-3 h-3 text-slate-400 shrink-0" />
+                          {att.filename}
+                        </span>
+                        {att.file_size ? (
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            {Math.round(att.file_size / 1024)} KB
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           );
         }
@@ -155,6 +186,7 @@ export const ConversationTimeline: React.FC<Props> = ({
                   {(m.body_text || '(No text content)').replace(/_x000D_/g, '\n').trim()}
                 </div>
               )}
+
             </div>
           );
         }

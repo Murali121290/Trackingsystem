@@ -15,11 +15,13 @@ import {
   Loader2,
   AlertCircle,
   PlayCircle,
+  RotateCcw,
 } from 'lucide-react';
 import {
   fetchTicketDetail,
   updateTicketStatus,
   addInternalComment,
+  createTicket,
   TicketDetail,
 } from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
@@ -40,6 +42,9 @@ export const TicketDetailPage: React.FC = () => {
   // Modals
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [showReplyModal, setShowReplyModal] = useState(false);
+  const [showReopenModal, setShowReopenModal] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+  const [reopening, setReopening] = useState(false);
 
   // Internal Note form
   const [commentText, setCommentText] = useState('');
@@ -98,6 +103,29 @@ export const TicketDetailPage: React.FC = () => {
       console.error('Failed to add internal comment:', err);
     } finally {
       setSubmittingComment(false);
+    }
+  };
+
+  const handleReopenSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticket || !reopenReason.trim()) return;
+    try {
+      setReopening(true);
+      await createTicket({
+        sender_name: currentUser.full_name,
+        sender_email: currentUser.email,
+        subject: `Re: ${ticket.subject} [#${ticket.ticket_id}]`,
+        body_text: reopenReason.trim(),
+        mailbox: ticket.mailbox,
+        in_reply_to: ticket.message_id,
+      } as any);
+      setReopenReason('');
+      setShowReopenModal(false);
+      await loadTicket();
+    } catch (err) {
+      console.error('Failed to reopen ticket:', err);
+    } finally {
+      setReopening(false);
     }
   };
 
@@ -226,13 +254,25 @@ export const TicketDetailPage: React.FC = () => {
                 </button>
               )}
 
-              <button
-                onClick={() => setShowReplyModal(true)}
-                className="px-4 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-lg flex items-center gap-1.5 shadow-xs"
-              >
-                <Send className="w-3.5 h-3.5" />
-                Reply / Follow-up
-              </button>
+              {isAssignedDev && (
+                <button
+                  onClick={() => setShowReplyModal(true)}
+                  className="px-3.5 py-2 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1.5 shadow-xs"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Reply to Employee
+                </button>
+              )}
+
+              {!isAssignedDev && ['replied', 'fixed', 'verification', 'resolved'].includes(ticket.status) && (
+                <button
+                  onClick={() => setShowReopenModal(true)}
+                  className="px-4 py-2 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg flex items-center gap-1.5 shadow-xs"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reopen Ticket
+                </button>
+              )}
             </>
           )}
         </div>
@@ -254,6 +294,7 @@ export const TicketDetailPage: React.FC = () => {
               comments={ticket.comments}
               assignments={ticket.assignments}
               statusHistory={ticket.status_history}
+              attachments={ticket.attachments}
               showInternalEvents={isAdmin || isAssignedDev}
             />
           </div>
@@ -405,29 +446,6 @@ export const TicketDetailPage: React.FC = () => {
               )}
             </div>
           </div>
-
-          {/* Attachments Card */}
-          {ticket.attachments && ticket.attachments.length > 0 && (
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs space-y-2">
-              <h4 className="text-xs font-semibold text-slate-500 uppercase tracking-wider border-b border-slate-100 pb-2 flex items-center gap-1.5">
-                <Paperclip className="w-3.5 h-3.5" />
-                Attachments ({ticket.attachments.length})
-              </h4>
-              <div className="space-y-1.5">
-                {ticket.attachments.map((att) => (
-                  <div
-                    key={att.id}
-                    className="p-2 rounded border border-slate-100 bg-slate-50 text-xs flex items-center justify-between"
-                  >
-                    <span className="truncate max-w-[180px] font-medium text-slate-700">{att.filename}</span>
-                    <span className="text-[10px] text-slate-400">
-                      {att.file_size ? `${Math.round(att.file_size / 1024)} KB` : ''}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
@@ -455,6 +473,58 @@ export const TicketDetailPage: React.FC = () => {
           }}
           onClose={() => setShowReplyModal(false)}
         />
+      )}
+
+      {/* Reopen Ticket Modal (Employee) */}
+      {showReopenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <RotateCcw className="w-4 h-4" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold text-slate-900">Reopen Ticket</h3>
+                <p className="text-xs text-slate-500">
+                  Let the support team know what is still not working on{' '}
+                  <span className="font-mono font-semibold text-slate-700">{ticket.ticket_id}</span>.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleReopenSubmit} className="space-y-3">
+              <textarea
+                rows={4}
+                required
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder="Describe why the issue needs to be reopened..."
+                className="w-full text-xs p-3 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 resize-none"
+              />
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={reopening}
+                  onClick={() => {
+                    setShowReopenModal(false);
+                    setReopenReason('');
+                  }}
+                  className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reopening || !reopenReason.trim()}
+                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {reopening ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+                  Reopen Ticket
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

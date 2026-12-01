@@ -219,9 +219,65 @@ def manual_email_poll(
 
 
 from pydantic import BaseModel
+from fastapi.responses import FileResponse
 import base64
 import os
 import re
+
+UPLOAD_DIR = os.getenv("UPLOAD_DIR", "/app/uploads")
+ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+def _save_single_image_attachment(ticket_id: str, attachments: list) -> dict:
+    """Validate and save a single image attachment into the Docker uploads folder."""
+    if len(attachments) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only 1 image attachment is allowed per ticket.",
+        )
+    att = attachments[0]
+    safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(att.filename or "image.png"))
+    ext = os.path.splitext(safe_name)[1].lower()
+    ctype = (att.content_type or "").lower()
+    if not ctype.startswith("image/") and ext not in ALLOWED_IMAGE_EXTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only image files (PNG, JPG, GIF, WEBP) are allowed.",
+        )
+
+    b64_data = att.content_base64 or ""
+    if "," in b64_data and b64_data.startswith("data:"):
+        b64_data = b64_data.split(",", 1)[1]
+    raw_bytes = base64.b64decode(b64_data)
+    if len(raw_bytes) > 100 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Image must be 100 KB or smaller.",
+        )
+
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+    stored_name = f"{ticket_id}_{safe_name}"
+    stored_path = os.path.join(UPLOAD_DIR, stored_name)
+    with open(stored_path, "wb") as f:
+        f.write(raw_bytes)
+
+    return {
+        "id": 1,
+        "filename": att.filename,
+        "content_type": att.content_type or "image/png",
+        "file_size": len(raw_bytes),
+        "file_path": f"/api/v1/uploads/{stored_name}",
+    }
+
+
+@router.get("/uploads/{filename}")
+def get_uploaded_image(filename: str):
+    """Serve ticket image attachments stored in the Docker uploads folder."""
+    safe_name = os.path.basename(filename)
+    full_path = os.path.join(UPLOAD_DIR, safe_name)
+    if not os.path.isfile(full_path):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+    return FileResponse(full_path)
 
 class WebhookAttachmentPayload(BaseModel):
     filename: str
@@ -306,17 +362,16 @@ def webhook_incoming_email(
             parent_ticket.status = "reopened"
         parent_ticket.updated_at = now
 
-        # Save attachments directly inside single table
+        # Save single image attachment into Docker uploads folder
         if payload.attachments:
             cur_atts = list(parent_ticket.attachments or [])
-            for att in payload.attachments:
-                cur_atts.append({
-                    "id": len(cur_atts) + 1,
-                    "filename": att.filename,
-                    "content_type": att.content_type,
-                    "file_data": att.content_base64,
-                    "file_size": len(att.content_base64),
-                })
+            if len(cur_atts) >= 1:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Only 1 image attachment is allowed per ticket.",
+                )
+            saved_att = _save_single_image_attachment(parent_ticket.ticket_id, payload.attachments)
+            cur_atts.append(saved_att)
             parent_ticket.attachments = cur_atts
 
         db.commit()
@@ -345,14 +400,7 @@ def webhook_incoming_email(
 
     attachments_list = []
     if payload.attachments:
-        for idx, att in enumerate(payload.attachments, start=1):
-            attachments_list.append({
-                "id": idx,
-                "filename": att.filename,
-                "content_type": att.content_type,
-                "file_data": att.content_base64,
-                "file_size": len(att.content_base64),
-            })
+        attachments_list.append(_save_single_image_attachment(new_ticket_id, payload.attachments))
 
     ticket = FeedbackTicket(
         ticket_id=new_ticket_id,

@@ -45,6 +45,7 @@ class AttachmentOut(BaseModel):
     content_type: Optional[str] = None
     file_size: Optional[int] = None
     file_data: Optional[str] = None
+    file_path: Optional[str] = None
 
     class Config:
         from_attributes = True
